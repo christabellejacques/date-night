@@ -1,0 +1,75 @@
+import { z } from 'zod';
+import { CATEGORY_IDS, SOURCES } from './categories';
+import type { Idea } from './types';
+
+/** Collapses whitespace, trims and truncates. */
+const text = (max: number) => z.string().transform((s) => s.replace(/\s+/g, ' ').trim().slice(0, max));
+const httpsUrl = z
+  .string()
+  .trim()
+  .max(1000)
+  .refine((u) => /^https:\/\//i.test(u), 'Must be an https:// link');
+const cost = z.coerce.number().int().min(1).max(3) as unknown as z.ZodType<1 | 2 | 3>;
+const title = text(120).pipe(z.string().min(1, 'A title is required'));
+
+/**
+ * Body for creating an idea. Lenient: bad optional values fall back to defaults
+ * rather than failing, because a lot of this comes from scraped captions and the model.
+ */
+export const IdeaCreate = z.object({
+  title,
+  cat: z.enum(CATEGORY_IDS).catch('activities'),
+  cost: cost.catch(2),
+  note: text(300).catch(''),
+  location: text(120).catch(''),
+  url: httpsUrl.nullable().catch(null),
+  source: z.enum(SOURCES).nullable().catch(null),
+  thumb: httpsUrl.nullable().catch(null),
+  author: text(80)
+    .transform((s) => s || null)
+    .nullable()
+    .catch(null),
+  video_id: z
+    .string()
+    .regex(/^\d{5,30}$/)
+    .nullable()
+    .catch(null),
+  fav: z.boolean().catch(false),
+  done: z.boolean().catch(false),
+  done_at: z.iso.datetime({ offset: true }).nullable().catch(null),
+});
+/** What the browser sends to create an idea: a title plus any optional fields. */
+export type IdeaCreateInput = { title: string } & Partial<Omit<Idea, 'id' | 'created_at' | 'title'>>;
+
+/** Body for updating an idea. Strict: only the fields sent are changed, and they must be valid. */
+export const IdeaPatch = z
+  .object({
+    title,
+    cat: z.enum(CATEGORY_IDS),
+    cost,
+    note: text(300),
+    location: text(120),
+    fav: z.boolean(),
+    done: z.boolean(),
+    done_at: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .partial()
+  .refine((o) => Object.keys(o).length > 0, 'Nothing to update');
+
+export const LoginBody = z.object({ passcode: z.string().min(1).max(200) });
+
+export const ImportBody = z.object({ url: z.string().min(1).max(2000) });
+
+export const SuggestBody = z.object({
+  prompt: text(300).catch(''),
+  existing: z.array(text(120)).max(300).catch([]),
+});
+
+/** What we accept back from Claude for a suggestion or a classified link. */
+export const ModelIdea = z.object({
+  title,
+  cat: z.enum(CATEGORY_IDS).catch('activities'),
+  cost: cost.catch(2),
+  note: text(300).catch(''),
+  location: text(120).catch(''),
+});
