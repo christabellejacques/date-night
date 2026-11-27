@@ -1,9 +1,11 @@
 // Typed browser client for the app's API routes.
-import type { Features, Idea, Suggestion } from '@/lib/types';
+import type { Account, Features, Idea, Suggestion, Votes } from '@/lib/types';
 import type { IdeaCreateInput } from '@/lib/validation';
 
-/** The session is missing or expired: show the passcode screen. */
+/** Not logged in (or the session expired): go to the login page. */
 export class AuthError extends Error {}
+/** Logged in, but not in a shared list yet: go to the welcome page. */
+export class NoCoupleError extends Error {}
 
 async function request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const isForm = init.body instanceof FormData;
@@ -14,20 +16,35 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
     credentials: 'same-origin',
     cache: 'no-store',
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (res.status === 401) throw new AuthError(data.error ?? 'Please sign in');
+  const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (res.status === 401) throw new AuthError(data.error ?? 'Please log in');
+  if (res.status === 403 && data.code === 'no_couple')
+    throw new NoCoupleError(data.error ?? 'Create or join a list first');
   if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
   return data as T;
 }
 
 export type IdeaChanges = Partial<
-  Pick<Idea, 'title' | 'cat' | 'cost' | 'note' | 'location' | 'fav' | 'done' | 'done_at'>
+  Pick<Idea, 'title' | 'cat' | 'cost' | 'note' | 'location' | 'fav' | 'done' | 'done_at' | 'planned_for' | 'plan_note'>
 >;
 
 export const api = {
-  signIn: (passcode: string) => request<{ ok: true }>('/api/session', { method: 'POST', body: { passcode } }),
-  signOut: () => request<{ ok: true }>('/api/session', { method: 'DELETE' }),
-  list: () => request<{ ideas: Idea[]; features: Features }>('/api/ideas'),
+  list: () => request<{ ideas: Idea[]; features: Features; votes: Votes; account: Account }>('/api/ideas'),
+  me: () => request<Account>('/api/me'),
+  rename: (displayName: string) => request<Account>('/api/me', { method: 'PATCH', body: { displayName } }),
+  createCouple: (displayName: string, name: string) =>
+    request<Account>('/api/couple', { method: 'POST', body: { displayName, name } }),
+  joinCouple: (code: string, displayName: string) =>
+    request<Account>('/api/couple/join', { method: 'POST', body: { code, displayName } }),
+  newInvite: () => request<Account>('/api/couple/invite', { method: 'POST' }),
+  invitePreview: (code: string) =>
+    request<{ name: string; members: string[]; full: boolean }>(`/api/invite/${encodeURIComponent(code)}`),
+  votes: () => request<Votes>('/api/votes'),
+  vote: (ideaId: string, yes: boolean) =>
+    request<{ match: boolean; votes: Votes }>('/api/votes', { method: 'POST', body: { idea_id: ideaId, yes } }),
+  clearVotes: () => request<Votes>('/api/votes', { method: 'DELETE' }),
+  providers: () =>
+    request<{ google: boolean; apple: boolean; facebook: boolean; email: boolean }>('/api/auth/providers'),
   create: (idea: IdeaCreateInput & { autoPhoto?: boolean }) =>
     request<{ idea: Idea }>('/api/ideas', { method: 'POST', body: idea }).then((r) => r.idea),
   update: (id: string, changes: IdeaChanges) =>

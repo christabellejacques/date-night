@@ -1,5 +1,6 @@
 'use client';
 
+import { shortWhen } from '@/lib/calendar';
 import { describeIdea, money } from '@/lib/categories';
 import type { IdeaChanges } from '@/lib/client/api';
 import type { Idea } from '@/lib/types';
@@ -12,11 +13,16 @@ interface Props {
   onDone: (idea: Idea) => void;
   onEdit: (idea: Idea) => void;
   onPlay: (idea: Idea) => void;
+  onPlan: (idea: Idea) => void;
+  /** "you" or your partner's first name, when known. */
+  addedBy: string | null;
+  /** You've both said yes to it. */
+  matched: boolean;
 }
 
 const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
-export function IdeaCard({ idea, highlight, onUpdate, onDone, onEdit, onPlay }: Props) {
+export function IdeaCard({ idea, highlight, onUpdate, onDone, onEdit, onPlay, onPlan, addedBy, matched }: Props) {
   const playable = idea.source === 'tiktok' && !!idea.video_id;
 
   return (
@@ -63,6 +69,11 @@ export function IdeaCard({ idea, highlight, onUpdate, onDone, onEdit, onPlay }: 
           <span className="cost">{money(idea.cost)}</span>
         </p>
         <h3 className="card-title">{idea.title}</h3>
+        {!idea.done && (idea.planned_for || matched) && (
+          <p className="card-flag">
+            {idea.planned_for ? `Planned for ${shortWhen(new Date(idea.planned_for))}` : 'You both said yes'}
+          </p>
+        )}
         {idea.done && idea.done_at ? (
           <p className="card-note">We went on {dateFmt.format(new Date(idea.done_at))}</p>
         ) : (
@@ -74,9 +85,14 @@ export function IdeaCard({ idea, highlight, onUpdate, onDone, onEdit, onPlay }: 
               Do it again
             </button>
           ) : (
-            <button className="text-btn" onClick={() => onDone(idea)}>
-              We did it
-            </button>
+            <>
+              <button className="text-btn" onClick={() => onPlan(idea)}>
+                {idea.planned_for ? 'Change plan' : 'Plan it'}
+              </button>
+              <button className="text-btn" onClick={() => onDone(idea)}>
+                We did it
+              </button>
+            </>
           )}
           <button className="text-btn" onClick={() => onEdit(idea)}>
             Edit
@@ -86,7 +102,13 @@ export function IdeaCard({ idea, highlight, onUpdate, onDone, onEdit, onPlay }: 
               {idea.source === 'tiktok' ? 'Open in TikTok' : 'Open link'}
             </a>
           )}
-          {idea.author && idea.source === 'tiktok' && <span className="card-by">@{idea.author}</span>}
+          {(addedBy || (idea.author && idea.source === 'tiktok')) && (
+            <span className="card-by">
+              {idea.author && idea.source === 'tiktok' ? `@${idea.author}` : ''}
+              {idea.author && idea.source === 'tiktok' && addedBy ? ', ' : ''}
+              {addedBy ? `added by ${addedBy}` : ''}
+            </span>
+          )}
         </div>
       </div>
     </article>

@@ -15,7 +15,9 @@ A shared date-night idea picker for two people. You keep one deck of ideas toget
   - iPhone: use a one-tap Shortcut (see below).
 - **Ask Claude:** describe a mood or budget and get three new ideas you can add in one tap.
 - **Been there:** the dates you've been on, with the day you went.
-- **Private:** one shared passcode, stored as an httpOnly session cookie. The database is only reachable from the server.
+- **Your own accounts:** register with email and password, or continue with Google, Apple or Facebook. One of you starts a list and sends the other an invite link; each couple only ever sees their own list.
+- **Both say yes:** you each swipe through ideas privately. Your partner never sees your answers, only the ideas you've both said yes to.
+- **Plan it:** pick a day and time, add it to Google, Apple or Outlook calendar, and see a countdown to your next date night on the home page.
 
 ## Tech stack
 
@@ -32,11 +34,17 @@ A shared date-night idea picker for two people. You keep one deck of ideas toget
 
 ```
 src/
+  proxy.ts                  keeps you logged in; sends logged-out visitors to /login
   app/
     page.tsx, layout.tsx, globals.css   the page and design
     manifest.ts, icon.svg               installable app + Android share target
+    login, register, forgot-password, reset-password/   account pages
+    welcome/, invite/[code]/, account/                  start or join a list, invite link, log out
+    swipe/                  Both say yes
+    auth/callback, auth/confirm   where Google/Apple/Facebook and email links return
     api/
-      session/route.ts      POST sign in, DELETE sign out
+      me, couple, couple/join, couple/invite, invite/[code]   accounts and shared lists
+      votes/route.ts        Both say yes (only ever returns your votes and matches)
       ideas/route.ts        GET list, POST create
       ideas/[id]/route.ts   PATCH update, DELETE
       ideas/[id]/photo/     POST upload / image link / find a photo / remove
@@ -48,7 +56,7 @@ src/
     client/                 typed API client + useIdeas hook (optimistic updates, sync)
     server/                 auth, database, photos, Claude, link reading (server-only)
 supabase/
-  migrations/               the ideas table, then photos (run them in order)
+  migrations/               ideas, then photos, then accounts/votes/plans (run them in order)
   seed.sql                  optional starter ideas
 tests/                      Vitest unit and API tests (outside services are faked)
 ```
@@ -70,9 +78,10 @@ npm install
 ### 2. Create the database
 
 1. At supabase.com, create a **New project**. London is the closest region to you.
-2. Open **SQL Editor → New query**, paste the contents of `supabase/migrations/20261127000000_create_ideas.sql`, and select **Run**. Then do the same with `supabase/migrations/20261127120000_add_photos.sql`.
+2. Open **SQL Editor → New query**, paste the contents of `supabase/migrations/20261127000000_create_ideas.sql`, and select **Run**. Then do the same with `20261127120000_add_photos.sql` and `20261128000000_accounts_votes_plans.sql`, in that order.
 3. Optionally, run `supabase/seed.sql` the same way to get some starter ideas.
-4. In **Project Settings**, copy the **Project URL** (under **Data API**; leave off any `/rest/v1/` at the end) and a **secret** key (under **API Keys**, starting `sb_secret_`; older projects call it **service_role**).
+4. In **Project Settings**, copy the **Project URL** (under **Data API**; leave off any `/rest/v1/` at the end), the **publishable** key and a **secret** key (both under **API Keys**).
+5. In **Authentication → URL Configuration**, set **Site URL** to `http://localhost:3000` for now. Under **Redirect URLs**, add `http://localhost:3000/**`. When the site is live, change the Site URL to your real address and add `https://your-site.vercel.app/**` too.
 
 ### 3. Add your settings
 
@@ -80,7 +89,7 @@ npm install
 cp .env.example .env.local
 ```
 
-Fill in `APP_PASSCODE`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Optionally, add `ANTHROPIC_API_KEY` (from console.anthropic.com) for Claude, and `PEXELS_API_KEY` (free from pexels.com/api) for automatic photos. `.env.local` is git-ignored.
+Fill in the Supabase values (the URL goes in twice). Optionally, add `ANTHROPIC_API_KEY` (from console.anthropic.com) for Claude, and `PEXELS_API_KEY` (free from pexels.com/api) for automatic photos. `.env.local` is git-ignored.
 
 ### 4. Run it
 
@@ -88,7 +97,7 @@ Fill in `APP_PASSCODE`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Optional
 npm run dev
 ```
 
-Open http://localhost:3000 and enter your passcode.
+Open http://localhost:3000, click **Create an account**, then **Start our list**. Ideas you saved before accounts existed are moved into the first list that's created. Send your partner the invite link from the account page (the circle with your initial, top right).
 
 ### 5. Deploy
 
@@ -128,16 +137,50 @@ TikTok thumbnail URLs expire after a few days, so the server saves its own copy 
 
 ## Security notes
 
-- The passcode is compared in constant time, and wrong guesses are slowed down. The session cookie is an HMAC derived from the passcode, so changing `APP_PASSCODE` signs everyone out.
+- Logins are handled by Supabase Auth. The server checks every request with `getClaims()`, which verifies the login token, and then looks up which list you belong to. Every database query is limited to that list.
+- In Both say yes, the API only ever returns your own votes, matches, and a count of how many your partner has answered.
+- Invite codes are 8 random characters. Wrong codes are slowed down, a list holds two people at most, and you can make a new link (which stops the old one working) from the account page.
 - Row-level security is on with no policies, so the Supabase anon key can't read anything. Only the server, using the service role key, can access the table.
 - Captions are passed to Claude as data, and everything that comes back is validated before it's saved.
 
 ## Ideas for later
 
-- Separate logins for each of you (Supabase Auth)
-- Both of you vote yes before a date is drawn
-- A map view for Travel ideas
+- Memories: ratings, photos and notes after each date
+- A map of restaurants and trips
+- Surprise mode: one of you plans in secret and the other gets hints
 
 ## License
 
 [MIT](LICENSE)
+
+## Sign in with Google, Apple or Facebook
+
+Email and password work straight away. Each "Continue with…" button appears automatically once you switch that provider on in **Supabase → Authentication → Sign In / Providers**. Each provider needs a one-time setup on its own developer site. All of them ask for the same **callback URL**, which Supabase shows on the provider's settings panel: `https://YOUR-PROJECT.supabase.co/auth/v1/callback`.
+
+### Google (about 10 minutes, free)
+
+1. At console.cloud.google.com, create a project.
+2. Under **APIs & Services → OAuth consent screen**, choose **External**, then fill in the app name and your email.
+3. Under **APIs & Services → Credentials**, choose **Create credentials → OAuth client ID**, then **Web application**.
+4. Under **Authorised redirect URIs**, add the Supabase callback URL, then select **Create**.
+5. Copy the **Client ID** and **Client secret** into Supabase → **Google**, switch it on, and save.
+
+### Facebook (about 15 minutes, free)
+
+1. At developers.facebook.com, choose **My Apps → Create app**. Pick the use case for **Facebook Login** (signing people in).
+2. In the app's **Facebook Login → Settings**, add the Supabase callback URL to **Valid OAuth Redirect URIs**.
+3. From **App settings → Basic**, copy the **App ID** and **App secret** into Supabase → **Facebook**, then switch it on.
+4. While the app is in development mode, only you (and people you add as testers) can use it. To let anyone sign in, add a privacy policy URL and switch the app to **Live**.
+
+### Apple (needs a paid Apple Developer account)
+
+Follow Supabase's guide for **Login with Apple**. You'll create a Services ID and a signing key in your Apple Developer account, then paste them into Supabase → **Apple**.
+
+### TikTok and Instagram
+
+TikTok isn't a built-in Supabase provider. It can be added later as a custom provider, but TikTok reviews each app first and requires a live website with a privacy policy and terms. Instagram no longer offers sign-in for personal accounts, so Facebook is the closest option.
+
+## Testing tips
+
+- Supabase sends confirmation emails from a shared service that only allows a small number each hour. While you're testing, you can switch off **Authentication → Sign In / Providers → Email → Confirm email**. For real use, turn it back on, or connect your own email service under **Authentication → Emails → SMTP**.
+- To try being both people at once, use a normal browser window for one account and a private window for the other.

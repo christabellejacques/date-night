@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { categoryName } from '@/lib/categories';
 import { useIdeas } from '@/lib/client/useIdeas';
+import { useStatusRedirect } from '@/lib/client/useStatusRedirect';
 import { isCategoryTab, type Tab } from '@/lib/tabs';
 import { extractUrl } from '@/lib/text';
 import type { Idea } from '@/lib/types';
@@ -12,10 +14,11 @@ import { Hero } from './Hero';
 import { IdeaDialog } from './IdeaDialog';
 import { IdeaGrid } from './IdeaGrid';
 import { LinkImporter } from './LinkImporter';
-import { LoginScreen } from './LoginScreen';
+import { PlanDialog } from './PlanDialog';
 import { PlayerDialog } from './PlayerDialog';
 import { SiteHeader } from './SiteHeader';
 import { Toast, type ToastState } from './Toast';
+import { UpNext } from './UpNext';
 
 /** Reads a link shared to the site (Android share sheet, iOS Shortcut): /?url=… or /?text=… */
 function takeSharedLink(): string | null {
@@ -26,7 +29,7 @@ function takeSharedLink(): string | null {
   return extractUrl(raw);
 }
 
-type Sheet = { type: 'create' } | { type: 'edit'; id: string } | null;
+type Sheet = { type: 'create' } | { type: 'edit'; id: string } | { type: 'plan'; id: string } | null;
 
 export function DateNightApp() {
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -34,7 +37,8 @@ export function DateNightApp() {
   const closeToast = useCallback(() => setToast(null), []);
 
   const store = useIdeas(notify);
-  const { status, ideas, features, update, create, remove, setPhoto, importLink } = store;
+  const { status, ideas, features, votes, account, update, create, remove, setPhoto, importLink } = store;
+  useStatusRedirect(status);
 
   const [tab, setTab] = useState<Tab>('all');
   const [query, setQuery] = useState('');
@@ -106,17 +110,37 @@ export function DateNightApp() {
     return () => clearTimeout(t);
   }, [highlightId]);
 
-  if (status === 'locked') return <LoginScreen onSignIn={store.signIn} />;
+  if (status === 'signed_out' || status === 'no_couple') return <p className="simple-loading">One moment…</p>;
 
   const editing = sheet?.type === 'edit' ? ideas.find((x) => x.id === sheet.id) : undefined;
+  const planning = sheet?.type === 'plan' ? ideas.find((x) => x.id === sheet.id) : undefined;
   const openEdit = (idea: Idea) => setSheet({ type: 'edit', id: idea.id });
   const openCreate = () => setSheet({ type: 'create' });
+  const openPlan = (idea: Idea) => setSheet({ type: 'plan', id: idea.id });
+  const matches = new Set(votes.matches);
+  const names: Record<string, string> = Object.fromEntries(
+    (account?.members ?? []).map((m) => [m.user_id, m.you ? 'you' : m.display_name || 'your partner']),
+  );
 
   return (
     <>
-      <SiteHeader ideas={ideas} tab={tab} onTab={chooseTab} onAdd={openCreate} onLock={() => void store.signOut()} />
+      <SiteHeader
+        account={account}
+        matchCount={votes.matches.length}
+        onAdd={openCreate}
+        tabs={{ ideas, tab, onTab: chooseTab, matches }}
+      />
       <main>
-        <Hero ideas={ideas} tab={tab} onDone={markDone} onWatch={setPlaying} onEdit={openEdit} />
+        <UpNext ideas={ideas} onDone={markDone} onPlan={openPlan} />
+        <Hero
+          ideas={ideas}
+          tab={tab}
+          onDone={markDone}
+          onWatch={setPlaying}
+          onEdit={openEdit}
+          onPlan={openPlan}
+          matches={matches}
+        />
         <LinkImporter busy={importing} onImport={handleImport} onInvalid={() => notify('Paste a link first')} />
         {status === 'loading' ? (
           <section className="ideas">
@@ -142,7 +166,10 @@ export function DateNightApp() {
             onDone={markDone}
             onEdit={openEdit}
             onPlay={setPlaying}
+            onPlan={openPlan}
             onAdd={openCreate}
+            matches={matches}
+            names={names}
           />
         )}
         <AskClaude
@@ -159,9 +186,9 @@ export function DateNightApp() {
             Up to date as of {store.syncedAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
           </span>
         )}
-        <button className="text-btn" onClick={() => void store.signOut()}>
-          Lock the site
-        </button>
+        <Link className="text-btn" href="/account">
+          Account and invite
+        </Link>
       </footer>
 
       {sheet && (sheet.type === 'create' || editing) && (
@@ -177,6 +204,14 @@ export function DateNightApp() {
           onUpdate={update}
           onSetPhoto={setPhoto}
           onDelete={remove}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {planning && (
+        <PlanDialog
+          key={planning.id}
+          idea={planning}
+          onSave={(id, changes) => void update(id, changes)}
           onClose={() => setSheet(null)}
         />
       )}

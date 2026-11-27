@@ -1,33 +1,36 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ALEX, as, stubEnv } from './helpers';
+import { setUpCouple } from './setup-couple';
 import { POST as setPhoto } from '@/app/api/ideas/[id]/photo/route';
 import { GET as listIdeas, POST as createIdea } from '@/app/api/ideas/route';
 import { POST as importLink } from '@/app/api/import/route';
-import { SESSION_COOKIE, sessionToken } from '@/lib/server/auth';
 import { resetDbClient } from '@/lib/server/db';
 import { photoQuery } from '@/lib/server/photos';
 import { imageOf, type Idea } from '@/lib/types';
 import { installFakes } from './fakes';
 
+vi.mock('@/lib/server/session', async () => {
+  const h = await import('./helpers');
+  return { getUserFromRequest: async () => h.signedIn.user };
+});
+
 let fakes: ReturnType<typeof installFakes>;
-const cookie = () => `${SESSION_COOKIE}=${sessionToken()}`;
 const noCtx = { params: Promise.resolve({}) };
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const jsonReq = (path: string, body: unknown) =>
   new NextRequest(`http://localhost${path}`, {
     method: 'POST',
-    headers: { cookie: cookie(), 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
 
-beforeEach(() => {
-  vi.stubEnv('APP_PASSCODE', 'pw');
-  vi.stubEnv('SUPABASE_URL', 'https://fake.supabase.co');
-  vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'k');
-  vi.stubEnv('ANTHROPIC_API_KEY', '');
-  vi.stubEnv('PEXELS_API_KEY', 'pexels-key');
+beforeEach(async () => {
+  stubEnv({ ANTHROPIC_API_KEY: '', PEXELS_API_KEY: 'pexels-key' });
   resetDbClient();
   fakes = installFakes();
+  await setUpCouple(ALEX);
+  as(ALEX);
 });
 
 async function newIdea(body: Record<string, unknown> = { title: 'Pasta night', cat: 'home' }): Promise<Idea> {
@@ -54,10 +57,7 @@ describe('imageOf', () => {
 
 describe('features', () => {
   it('reports which optional keys are set', async () => {
-    const res = await listIdeas(
-      new NextRequest('http://localhost/api/ideas', { headers: { cookie: cookie() } }),
-      noCtx,
-    );
+    const res = await listIdeas(new NextRequest('http://localhost/api/ideas'), noCtx);
     expect((await res.json()).features).toEqual({ claude: false, photos: true });
   });
 });
@@ -103,7 +103,6 @@ describe('POST /api/ideas/:id/photo', () => {
     const res = await setPhoto(
       new NextRequest(`http://localhost/api/ideas/${idea.id}/photo`, {
         method: 'POST',
-        headers: { cookie: cookie() },
         body: form,
       }),
       ctx(idea.id),
@@ -120,7 +119,6 @@ describe('POST /api/ideas/:id/photo', () => {
     const res = await setPhoto(
       new NextRequest(`http://localhost/api/ideas/${idea.id}/photo`, {
         method: 'POST',
-        headers: { cookie: cookie() },
         body: form,
       }),
       ctx(idea.id),
@@ -155,6 +153,7 @@ describe('POST /api/ideas/:id/photo', () => {
   });
   it('needs a session', async () => {
     const idea = await newIdea();
+    as(null);
     const res = await setPhoto(
       new NextRequest(`http://localhost/api/ideas/${idea.id}/photo`, {
         method: 'POST',

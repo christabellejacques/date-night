@@ -1,54 +1,70 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Features, Idea } from '@/lib/types';
+import type { Account, Features, Idea, Votes } from '@/lib/types';
 import type { IdeaCreateInput } from '@/lib/validation';
-import { AuthError, api, errorMessage, type IdeaChanges, type PhotoInput } from './api';
+import { AuthError, NoCoupleError, api, errorMessage, type IdeaChanges, type PhotoInput } from './api';
 
-export type Status = 'loading' | 'locked' | 'ready' | 'error';
+export type Status = 'loading' | 'signed_out' | 'no_couple' | 'ready' | 'error';
 export type Notify = (message: string, undo?: () => void) => void;
 
 const POLL_MS = 30_000;
+const NO_VOTES: Votes = { mine: {}, matches: [], partnerVoted: 0 };
 
-/** Holds the shared idea list, keeps it in sync with the server and exposes optimistic actions. */
+type ListData = { ideas: Idea[]; features: Features; votes: Votes; account: Account };
+
+const statusFor = (e: unknown): Status | null =>
+  e instanceof AuthError ? 'signed_out' : e instanceof NoCoupleError ? 'no_couple' : null;
+
+/** Holds the shared list, keeps it in sync with the server and exposes optimistic actions. */
 export function useIdeas(notify: Notify) {
   const [status, setStatus] = useState<Status>('loading');
   const [ideas, setIdeas] = useState<Idea[]>([]);
+  const [votes, setVotes] = useState<Votes>(NO_VOTES);
+  const [account, setAccount] = useState<Account | null>(null);
   const [loadError, setLoadError] = useState('');
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
   const [features, setFeatures] = useState<Features>({ claude: false, photos: false });
   const ideasRef = useRef(ideas);
-  // Bumped on every local change, so a background refresh that started earlier
-  // can't overwrite (or duplicate) something you've just done.
-  const version = useRef(0);
   useEffect(() => {
     ideasRef.current = ideas;
   }, [ideas]);
 
+  // Bumped on every local change, so a background refresh that started earlier
+  // can't overwrite (or duplicate) something you've just done.
+  const version = useRef(0);
+
   const fail = useCallback(
     (e: unknown, what: string) => {
-      if (e instanceof AuthError) setStatus('locked');
+      const s = statusFor(e);
+      if (s) setStatus(s);
       else notify(`${what}: ${errorMessage(e)}`);
     },
     [notify],
   );
 
-  const applyList = useCallback(({ ideas: list, features: f }: { ideas: Idea[]; features: Features }) => {
-    setIdeas(list);
-    setFeatures(f);
+  const applyList = useCallback((data: ListData) => {
+    setIdeas(data.ideas);
+    setFeatures(data.features);
+    setVotes(data.votes);
+    setAccount(data.account);
     setSyncedAt(new Date());
     setStatus('ready');
   }, []);
+
   const applyLoadError = useCallback((e: unknown) => {
-    if (e instanceof AuthError) {
-      setStatus('locked');
-    } else {
-      setLoadError(errorMessage(e));
-      setStatus((s) => (s === 'loading' ? 'error' : s));
-    }
+    const s = statusFor(e);
+    if (s) return setStatus(s);
+    setLoadError(errorMessage(e));
+    setStatus((cur) => (cur === 'loading' ? 'error' : cur));
   }, []);
 
-  const refresh = useCallback(() => api.list().then(applyList, applyLoadError), [applyList, applyLoadError]);
+  const refresh = useCallback(() => {
+    const started = version.current;
+    return api.list().then((data) => {
+      if (version.current === started) applyList(data);
+    }, applyLoadError);
+  }, [applyList, applyLoadError]);
 
   // First load.
   useEffect(() => {
@@ -120,7 +136,7 @@ export function useIdeas(notify: Notify) {
         await api.remove(id);
         version.current += 1;
         notify(`Removed “${old.title}”`, () => {
-          const { id: _id, created_at: _created, ...rest } = old;
+          const { id: _id, created_at: _created, couple_id: _c, created_by: _b, ...rest } = old;
           void create(rest);
         });
       } catch (e) {
@@ -165,23 +181,44 @@ export function useIdeas(notify: Notify) {
     [fail],
   );
 
-  const signIn = useCallback(
-    async (passcode: string) => {
-      await api.signIn(passcode);
-      await refresh();
+  /** "Both say yes": records your vote. Returns true if it's a match. */
+  const vote = useCallback(
+    async (ideaId: string, yes: boolean): Promise<boolean> => {
+      version.current += 1;
+      setVotes((v) => ({ ...v, mine: { ...v.mine, [ideaId]: yes } }));
+      try {
+        const res = await api.vote(ideaId, yes);
+        version.current += 1;
+        setVotes(res.votes);
+        return res.match;
+      } catch (e) {
+        setVotes((v) => {
+          const mine = { ...v.mine };
+          delete mine[ideaId];
+          return { ...v, mine };
+        });
+        fail(e, 'Couldn’t save your answer');
+        return false;
+      }
     },
-    [refresh],
+    [fail],
   );
 
-  const signOut = useCallback(async () => {
-    await api.signOut().catch(() => {});
-    setIdeas([]);
-    setStatus('locked');
-  }, []);
+  const clearVotes = useCallback(async () => {
+    try {
+      version.current += 1;
+      setVotes(await api.clearVotes());
+    } catch (e) {
+      fail(e, 'Couldn’t start again');
+    }
+  }, [fail]);
 
   return {
     status,
     ideas,
+    votes,
+    account,
+    setAccount,
     features,
     loadError,
     syncedAt,
@@ -191,7 +228,7 @@ export function useIdeas(notify: Notify) {
     remove,
     setPhoto,
     importLink,
-    signIn,
-    signOut,
+    vote,
+    clearVotes,
   };
 }

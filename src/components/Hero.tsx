@@ -12,6 +12,8 @@ interface Props {
   onDone: (idea: Idea) => void;
   onWatch: (idea: Idea) => void;
   onEdit: (idea: Idea) => void;
+  onPlan: (idea: Idea) => void;
+  matches: ReadonlySet<string>;
 }
 
 const BUDGETS = [
@@ -23,7 +25,7 @@ const BUDGETS = [
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Full-width photo of the date you draw. Draws from the tab you're on. */
-export function Hero({ ideas, tab, onDone, onWatch, onEdit }: Props) {
+export function Hero({ ideas, tab, onDone, onWatch, onEdit, onPlan, matches }: Props) {
   const [maxCost, setMaxCost] = useState(3);
   const [drawnId, setDrawnId] = useState<string | null>(null);
   const [shuffling, setShuffling] = useState<Idea | null>(null);
@@ -42,7 +44,9 @@ export function Hero({ ideas, tab, onDone, onWatch, onEdit }: Props) {
     ? open.filter((x) => x.cat === tab)
     : tab === 'fav'
       ? open.filter((x) => x.fav)
-      : open;
+      : tab === 'matches'
+        ? open.filter((x) => matches.has(x.id))
+        : open;
   const pool = scope.filter((x) => x.cost <= maxCost && x.id !== doneId);
   const drawn = ideas.find((x) => x.id === drawnId) ?? null;
   const shown = shuffling ?? drawn;
@@ -52,7 +56,9 @@ export function Hero({ ideas, tab, onDone, onWatch, onEdit }: Props) {
     ? categoryName(tab).toLowerCase()
     : tab === 'fav'
       ? 'your favourites'
-      : 'everything';
+      : tab === 'matches'
+        ? 'the ideas you both said yes to'
+        : 'everything';
 
   function draw() {
     setDoneId(null);
@@ -97,15 +103,20 @@ export function Hero({ ideas, tab, onDone, onWatch, onEdit }: Props) {
                 )}
                 <div className="hero-actions">
                   {doneId !== shown.id && (
-                    <button
-                      className="btn btn-sun"
-                      onClick={() => {
-                        onDone(shown);
-                        setDoneId(shown.id);
-                      }}
-                    >
-                      We did it
-                    </button>
+                    <>
+                      <button className="btn btn-sun" onClick={() => onPlan(shown)}>
+                        {shown.planned_for ? 'Change plan' : 'Plan it'}
+                      </button>
+                      <button
+                        className="btn btn-glass"
+                        onClick={() => {
+                          onDone(shown);
+                          setDoneId(shown.id);
+                        }}
+                      >
+                        We did it
+                      </button>
+                    </>
                   )}
                   {shown.video_id && (
                     <button className="btn btn-glass" onClick={() => onWatch(shown)}>

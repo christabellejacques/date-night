@@ -1,51 +1,37 @@
 import 'server-only';
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { NextRequest } from 'next/server';
-import { ConfigError, errorResponse, json } from './http';
+import { getMember, type Member } from './db';
+import { errorResponse, json } from './http';
+import { getUserFromRequest, type AuthUser } from './session';
 
-/**
- * Simple shared-passcode auth for a two-person site.
- * Logging in sets an httpOnly cookie holding an HMAC derived from the passcode,
- * so changing APP_PASSCODE signs everyone out.
- */
-export const SESSION_COOKIE = 'dn_session';
-export const SESSION_MAX_AGE = 60 * 60 * 24 * 180; // 180 days
-
-function passcode(): string {
-  const p = process.env.APP_PASSCODE;
-  if (!p) throw new ConfigError('APP_PASSCODE is not set on the server');
-  return p;
+/** A signed-in person who belongs to a shared list. */
+export interface CoupleSession {
+  user: AuthUser;
+  member: Member;
+  coupleId: string;
 }
 
-function safeEqual(a: string, b: string): boolean {
-  const A = Buffer.from(a);
-  const B = Buffer.from(b);
-  return A.length === B.length && timingSafeEqual(A, B);
-}
+type Handler<C, S> = (request: NextRequest, ctx: C, session: S) => Promise<Response>;
+type Route<C> = (request: NextRequest, ctx: C) => Promise<Response>;
 
-export function sessionToken(): string {
-  return createHmac('sha256', passcode()).update('date-night-session-v1').digest('base64url');
-}
-
-export function checkPasscode(input: string): boolean {
-  return safeEqual(input, passcode());
-}
-
-export function isSignedIn(request: NextRequest): boolean {
-  const c = request.cookies.get(SESSION_COOKIE)?.value;
-  return !!c && safeEqual(c, sessionToken());
-}
-
-type Handler<C> = (request: NextRequest, ctx: C) => Promise<Response>;
-
-/** Wraps a route handler: rejects requests without a valid session and turns thrown errors into JSON. */
-export function withAuth<C>(handler: Handler<C>): Handler<C> {
+/** Route for anyone signed in (e.g. creating or joining a list). */
+export function withUser<C>(handler: Handler<C, AuthUser>): Route<C> {
   return async (request, ctx) => {
     try {
-      if (!isSignedIn(request)) return json({ error: 'Not signed in' }, 401);
-      return await handler(request, ctx);
+      const user = await getUserFromRequest(request);
+      if (!user) return json({ error: 'Please log in', code: 'signed_out' }, 401);
+      return await handler(request, ctx, user);
     } catch (e) {
       return errorResponse(e);
     }
   };
+}
+
+/** Route for someone signed in AND in a shared list. Everything they touch is limited to that list. */
+export function withCouple<C>(handler: Handler<C, CoupleSession>): Route<C> {
+  return withUser<C>(async (request, ctx, user) => {
+    const member = await getMember(user.id);
+    if (!member) return json({ error: 'Create or join a list first', code: 'no_couple' }, 403);
+    return handler(request, ctx, { user, member, coupleId: member.couple_id });
+  });
 }

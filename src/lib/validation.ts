@@ -58,11 +58,11 @@ export const IdeaPatch = z
     fav: z.boolean(),
     done: z.boolean(),
     done_at: z.iso.datetime({ offset: true }).nullable(),
+    planned_for: z.iso.datetime({ offset: true }).nullable(),
+    plan_note: text(200),
   })
   .partial()
   .refine((o) => Object.keys(o).length > 0, 'Nothing to update');
-
-export const LoginBody = z.object({ passcode: z.string().min(1).max(200) });
 
 export const ImportBody = z.object({ url: z.string().min(1).max(2000) });
 
@@ -86,3 +86,24 @@ export const PhotoBody = z.union([
   z.object({ auto: z.literal(true) }),
   z.object({ remove: z.literal(true) }),
 ]);
+
+const displayName = text(40).pipe(z.string().min(1, 'Tell us your first name'));
+
+export const CreateCoupleBody = z.object({
+  displayName,
+  name: text(60)
+    .transform((s) => s || 'Our Date Nights')
+    .catch('Our Date Nights'),
+});
+
+export const JoinCoupleBody = z.object({
+  displayName,
+  code: z
+    .string()
+    .transform((s) => s.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+    .pipe(z.string().length(8, 'That invite code should be 8 letters and numbers')),
+});
+
+export const UpdateMeBody = z.object({ displayName });
+
+export const VoteBody = z.object({ idea_id: z.uuid(), yes: z.boolean() });
