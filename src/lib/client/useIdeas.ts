@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Idea } from '@/lib/types';
+import type { Features, Idea } from '@/lib/types';
 import type { IdeaCreateInput } from '@/lib/validation';
-import { AuthError, api, errorMessage, type IdeaChanges } from './api';
+import { AuthError, api, errorMessage, type IdeaChanges, type PhotoInput } from './api';
 
 export type Status = 'loading' | 'locked' | 'ready' | 'error';
 export type Notify = (message: string, undo?: () => void) => void;
@@ -16,7 +16,11 @@ export function useIdeas(notify: Notify) {
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [loadError, setLoadError] = useState('');
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
+  const [features, setFeatures] = useState<Features>({ claude: false, photos: false });
   const ideasRef = useRef(ideas);
+  // Bumped on every local change, so a background refresh that started earlier
+  // can't overwrite (or duplicate) something you've just done.
+  const version = useRef(0);
   useEffect(() => {
     ideasRef.current = ideas;
   }, [ideas]);
@@ -29,8 +33,9 @@ export function useIdeas(notify: Notify) {
     [notify],
   );
 
-  const applyList = useCallback((list: Idea[]) => {
+  const applyList = useCallback(({ ideas: list, features: f }: { ideas: Idea[]; features: Features }) => {
     setIdeas(list);
+    setFeatures(f);
     setSyncedAt(new Date());
     setStatus('ready');
   }, []);
@@ -49,7 +54,7 @@ export function useIdeas(notify: Notify) {
   useEffect(() => {
     let alive = true;
     api.list().then(
-      (list) => alive && applyList(list),
+      (data) => alive && applyList(data),
       (e) => alive && applyLoadError(e),
     );
     return () => {
@@ -75,9 +80,11 @@ export function useIdeas(notify: Notify) {
     async (id: string, changes: IdeaChanges) => {
       const before = ideasRef.current.find((x) => x.id === id);
       if (!before) return;
+      version.current += 1;
       setIdeas((list) => list.map((x) => (x.id === id ? { ...x, ...changes } : x)));
       try {
         const saved = await api.update(id, changes);
+        version.current += 1;
         setIdeas((list) => list.map((x) => (x.id === id ? saved : x)));
       } catch (e) {
         setIdeas((list) => list.map((x) => (x.id === id ? before : x)));
@@ -88,10 +95,12 @@ export function useIdeas(notify: Notify) {
   );
 
   const create = useCallback(
-    async (input: IdeaCreateInput): Promise<Idea | null> => {
+    async (input: IdeaCreateInput & { autoPhoto?: boolean }): Promise<Idea | null> => {
       try {
+        version.current += 1;
         const idea = await api.create(input);
-        setIdeas((list) => [idea, ...list]);
+        version.current += 1;
+        setIdeas((list) => [idea, ...list.filter((x) => x.id !== idea.id)]);
         return idea;
       } catch (e) {
         fail(e, 'Couldn’t add');
@@ -105,9 +114,11 @@ export function useIdeas(notify: Notify) {
     async (id: string) => {
       const old = ideasRef.current.find((x) => x.id === id);
       if (!old) return;
+      version.current += 1;
       setIdeas((list) => list.filter((x) => x.id !== id));
       try {
         await api.remove(id);
+        version.current += 1;
         notify(`Removed “${old.title}”`, () => {
           const { id: _id, created_at: _created, ...rest } = old;
           void create(rest);
@@ -120,11 +131,30 @@ export function useIdeas(notify: Notify) {
     [create, fail, notify],
   );
 
+  /** Changes an idea's photo. Returns true on success. */
+  const setPhoto = useCallback(
+    async (id: string, input: PhotoInput): Promise<boolean> => {
+      try {
+        version.current += 1;
+        const saved = await api.setPhoto(id, input);
+        version.current += 1;
+        setIdeas((list) => list.map((x) => (x.id === id ? saved : x)));
+        return true;
+      } catch (e) {
+        fail(e, 'Couldn’t change the photo');
+        return false;
+      }
+    },
+    [fail],
+  );
+
   /** Imports a link. Returns the idea (new or existing) or null on failure. */
   const importLink = useCallback(
     async (url: string): Promise<{ idea: Idea; duplicate: boolean } | null> => {
       try {
+        version.current += 1;
         const { idea, duplicate = false } = await api.importLink(url);
+        version.current += 1;
         if (!duplicate) setIdeas((list) => [idea, ...list.filter((x) => x.id !== idea.id)]);
         return { idea, duplicate };
       } catch (e) {
@@ -149,5 +179,19 @@ export function useIdeas(notify: Notify) {
     setStatus('locked');
   }, []);
 
-  return { status, ideas, loadError, syncedAt, refresh, update, create, remove, importLink, signIn, signOut };
+  return {
+    status,
+    ideas,
+    features,
+    loadError,
+    syncedAt,
+    refresh,
+    update,
+    create,
+    remove,
+    setPhoto,
+    importLink,
+    signIn,
+    signOut,
+  };
 }

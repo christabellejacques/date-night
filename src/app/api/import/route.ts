@@ -5,6 +5,7 @@ import { createIdea, findDuplicate } from '@/lib/server/db';
 import { HttpError, json, readJson } from '@/lib/server/http';
 import { classifyLink } from '@/lib/server/ideas-ai';
 import { getLinkMeta } from '@/lib/server/link-meta';
+import { copyRemotePhoto, findStockPhoto } from '@/lib/server/photos';
 import { extractUrl, titleFromCaption } from '@/lib/text';
 import { IdeaCreate, ImportBody } from '@/lib/validation';
 
@@ -30,5 +31,10 @@ export const POST = withAuth(async (request) => {
     author: meta.author,
     video_id: meta.videoId,
   });
+
+  // TikTok thumbnail links expire, so keep our own copy. No picture at all? Find one.
+  if (row.thumb) row.photo = await copyRemotePhoto(row.thumb);
+  else Object.assign(row, await findStockPhoto(row));
+
   return json({ idea: await createIdea(row) }, 201);
 });

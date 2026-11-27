@@ -37,6 +37,12 @@ export const IdeaCreate = z.object({
   fav: z.boolean().catch(false),
   done: z.boolean().catch(false),
   done_at: z.iso.datetime({ offset: true }).nullable().catch(null),
+  photo: httpsUrl.nullable().catch(null),
+  photo_credit: text(80)
+    .transform((s) => s || null)
+    .nullable()
+    .catch(null),
+  photo_credit_url: httpsUrl.nullable().catch(null),
 });
 /** What the browser sends to create an idea: a title plus any optional fields. */
 export type IdeaCreateInput = { title: string } & Partial<Omit<Idea, 'id' | 'created_at' | 'title'>>;
@@ -73,3 +79,10 @@ export const ModelIdea = z.object({
   note: text(300).catch(''),
   location: text(120).catch(''),
 });
+
+/** JSON body for setting a photo: either a pasted image link, or `auto` to find one. */
+export const PhotoBody = z.union([
+  z.object({ url: httpsUrl }),
+  z.object({ auto: z.literal(true) }),
+  z.object({ remove: z.literal(true) }),
+]);

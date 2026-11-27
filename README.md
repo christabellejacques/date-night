@@ -6,14 +6,15 @@ A shared date-night idea picker for two people. You keep one deck of ideas toget
 
 ## Features
 
-- **Draw a date:** filter by category and budget (£ to £££), then draw a random idea you haven't done yet.
-- **Categories:** Restaurants, Activities, At home, Outdoors and Travel, plus Favourites, From TikTok and search.
+- **Photo-led:** every idea is a big photo card, and the date you draw fills the top of the page. Photos come from the TikTok or website you paste (we keep our own copy, because TikTok's picture links expire). You can also upload your own, paste a picture's link, or let the site find one (Pexels).
+- **Tabs along the top:** Everything, Restaurants, Activities, At home, Outdoors, Travel, Favourites and Been there.
+- **Draw a date:** draws a random idea you haven't done yet, from whichever tab you're on, within your budget (£ to £££).
 - **Paste a TikTok link:** the server reads the video's caption and thumbnail through TikTok's oEmbed API, and Claude turns it into a titled, categorised and priced idea. The video plays inside the site. Instagram, YouTube and ordinary web pages work too, using their preview tags.
 - **Share straight from your phone:**
   - Android: install the site, and it appears in TikTok's share sheet.
   - iPhone: use a one-tap Shortcut (see below).
 - **Ask Claude:** describe a mood or budget and get three new ideas you can add in one tap.
-- **History:** a list of the dates you've been on.
+- **Been there:** the dates you've been on, with the day you went.
 - **Private:** one shared passcode, stored as an httpOnly session cookie. The database is only reachable from the server.
 
 ## Tech stack
@@ -38,15 +39,16 @@ src/
       session/route.ts      POST sign in, DELETE sign out
       ideas/route.ts        GET list, POST create
       ideas/[id]/route.ts   PATCH update, DELETE
+      ideas/[id]/photo/     POST upload / image link / find a photo / remove
       import/route.ts       POST a link → categorised idea
       suggest/route.ts      POST a mood → 3 suggestions
-  components/               React components (Deck, IdeaBrowser, IdeaCard, AskClaude, …)
+  components/               React components (SiteHeader, Hero, IdeaGrid, IdeaCard, IdeaDialog, AskClaude, …)
   lib/
     categories.ts, types.ts, validation.ts, text.ts   shared by browser and server
     client/                 typed API client + useIdeas hook (optimistic updates, sync)
-    server/                 auth, database, Claude, link reading (server-only)
+    server/                 auth, database, photos, Claude, link reading (server-only)
 supabase/
-  migrations/               the ideas table
+  migrations/               the ideas table, then photos (run them in order)
   seed.sql                  optional starter ideas
 tests/                      Vitest unit and API tests (outside services are faked)
 ```
@@ -68,9 +70,9 @@ npm install
 ### 2. Create the database
 
 1. At supabase.com, create a **New project**. London is the closest region to you.
-2. Open **SQL Editor → New query**, paste the contents of `supabase/migrations/20261127000000_create_ideas.sql`, and select **Run**.
+2. Open **SQL Editor → New query**, paste the contents of `supabase/migrations/20261127000000_create_ideas.sql`, and select **Run**. Then do the same with `supabase/migrations/20261127120000_add_photos.sql`.
 3. Optionally, run `supabase/seed.sql` the same way to get some starter ideas.
-4. Go to **Project Settings → API** and copy the **Project URL** and the **service_role** secret key.
+4. In **Project Settings**, copy the **Project URL** (under **Data API**; leave off any `/rest/v1/` at the end) and a **secret** key (under **API Keys**, starting `sb_secret_`; older projects call it **service_role**).
 
 ### 3. Add your settings
 
@@ -78,7 +80,7 @@ npm install
 cp .env.example .env.local
 ```
 
-Fill in `APP_PASSCODE`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and, optionally, `ANTHROPIC_API_KEY` (from console.anthropic.com). `.env.local` is git-ignored.
+Fill in `APP_PASSCODE`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Optionally, add `ANTHROPIC_API_KEY` (from console.anthropic.com) for Claude, and `PEXELS_API_KEY` (free from pexels.com/api) for automatic photos. `.env.local` is git-ignored.
 
 ### 4. Run it
 
@@ -91,7 +93,7 @@ Open http://localhost:3000 and enter your passcode.
 ### 5. Deploy
 
 1. At vercel.com, select **Add New → Project** and import this repo. The default settings are fine.
-2. Add the same four environment variables, then select **Deploy**.
+2. Add the same environment variables as your `.env.local`, then select **Deploy**.
 3. Every push to `main` now redeploys, and pull requests get their own preview links.
 
 ## Scripts
@@ -122,7 +124,7 @@ Open http://localhost:3000 and enter your passcode.
 3. If the video or URL is already saved, the existing card is returned instead of a duplicate.
 4. Claude gets the caption and returns `{title, cat, cost, note, location}`, which is validated with Zod. If Claude isn't configured or replies with something unusable, a keyword matcher picks the category instead.
 
-TikTok thumbnail URLs expire after a while. When one does, the card switches to a gradient placeholder, but the video still plays.
+TikTok thumbnail URLs expire after a few days, so the server saves its own copy to Supabase Storage at import time. Links without a picture get a stock photo when `PEXELS_API_KEY` is set. Otherwise the card shows its category name in large type until you add a photo.
 
 ## Security notes
 

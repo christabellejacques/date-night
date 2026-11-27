@@ -34,29 +34,25 @@ export function LinkImporter({ busy, onImport, onInvalid }: Props) {
   }
 
   return (
-    <section className="band importer">
-      <div className="wrap">
-        <form className={`link-bar${busy ? ' importing' : ''}`} onSubmit={submit} autoComplete="off">
-          <label htmlFor="link-in">
-            <strong>Saved something on TikTok?</strong> Paste the link and it’ll be added to the right category.
-          </label>
-          <div className="link-row">
-            <input
-              id="link-in"
-              type="url"
-              inputMode="url"
-              placeholder="https://www.tiktok.com/@…/video/…"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              onPaste={paste}
-              readOnly={busy}
-            />
-            <button className="btn-c" type="submit" disabled={busy}>
-              {busy ? 'Reading…' : 'Add link'}
-            </button>
-          </div>
-        </form>
+    <form className={`importer${busy ? ' is-busy' : ''}`} onSubmit={submit} autoComplete="off">
+      <label htmlFor="link-in" className="importer-label">
+        Saw something on TikTok? Paste the link and we’ll file it under the right tab, with its picture.
+      </label>
+      <div className="importer-row">
+        <input
+          id="link-in"
+          type="url"
+          inputMode="url"
+          placeholder="Paste a TikTok, Instagram or website link"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onPaste={paste}
+          readOnly={busy}
+        />
+        <button className="btn btn-cherry" type="submit" disabled={busy}>
+          {busy ? 'Adding…' : 'Add link'}
+        </button>
       </div>
-    </section>
+    </form>
   );
 }

@@ -23,3 +23,18 @@ export const categoryName = (id: string): string => CATEGORIES.find((c) => c.id 
 
 /** 1 → "£", 2 → "££", 3 → "£££" */
 export const money = (cost: number): string => '£'.repeat(Math.max(1, Math.min(3, Math.round(cost) || 1)));
+
+/** How an idea is described on its card, e.g. "Restaurant in Marylebone". */
+export const CATEGORY_NOUN: Record<CategoryId, string> = {
+  restaurants: 'Restaurant',
+  activities: 'Something to do',
+  home: 'A night in',
+  outdoors: 'Outdoors',
+  travel: 'A trip',
+};
+
+export function describeIdea(idea: { cat: CategoryId; location?: string | null }): string {
+  const noun = CATEGORY_NOUN[idea.cat] ?? 'Something to do';
+  if (!idea.location || idea.cat === 'home') return noun;
+  return idea.cat === 'travel' ? `A trip to ${idea.location}` : `${noun} in ${idea.location}`;
+}

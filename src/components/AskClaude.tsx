@@ -1,40 +1,41 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { categoryName, money } from '@/lib/categories';
-import { api, errorMessage, AuthError } from '@/lib/client/api';
+import { describeIdea, money } from '@/lib/categories';
+import { AuthError, api, errorMessage } from '@/lib/client/api';
 import type { Idea, Suggestion } from '@/lib/types';
 import type { IdeaCreateInput } from '@/lib/validation';
 
 const PRESETS = [
-  'Cosy night in, no spending',
+  'A cosy night in that costs nothing',
   'Something adventurous this weekend',
-  'Fancy anniversary dinner',
-  'Rainy day, under £30',
+  'A special anniversary dinner',
+  'A rainy Sunday under £30',
   'A romantic weekend away in Europe',
 ];
 
 interface Props {
+  enabled: boolean;
   existingTitles: string[];
   onAdd: (idea: IdeaCreateInput) => Promise<Idea | null>;
   onLocked: () => void;
 }
 
-export function AskClaude({ existingTitles, onAdd, onLocked }: Props) {
+export function AskClaude({ enabled, existingTitles, onAdd, onLocked }: Props) {
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('Suggestions will appear here.');
+  const [message, setMessage] = useState('');
   const [sugs, setSugs] = useState<(Suggestion & { added: boolean })[]>([]);
 
   async function ask(text: string) {
-    if (busy) return;
+    if (busy || !enabled) return;
     setBusy(true);
     setSugs([]);
-    setMessage('Thinking up ideas…');
+    setMessage('Thinking of ideas…');
     try {
       const ideas = await api.suggest(text.trim(), existingTitles);
       setSugs(ideas.map((s) => ({ ...s, added: false })));
-      setMessage(ideas.length ? '' : 'No ideas came back. Try rephrasing.');
+      setMessage(ideas.length ? '' : 'No ideas came back. Try describing it differently.');
     } catch (e) {
       if (e instanceof AuthError) onLocked();
       setMessage(errorMessage(e));
@@ -52,61 +53,69 @@ export function AskClaude({ existingTitles, onAdd, onLocked }: Props) {
   }
 
   return (
-    <section className="band ai">
-      <div className="wrap">
-        <div>
-          <h2>Stuck? Ask Claude</h2>
+    <section className="ask" aria-labelledby="ask-heading">
+      <div className="ask-intro">
+        <h2 id="ask-heading">Stuck for ideas?</h2>
+        {enabled ? (
           <p>
-            Describe the mood, budget, weather or where you are. Claude suggests three ideas you can add in one tap.
+            Tell Claude the mood, the budget or the weather, and it will suggest three dates you can add in one tap.
           </p>
-          <div className="presets">
-            {PRESETS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => {
-                  setPrompt(p);
-                  void ask(p);
-                }}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-          <form
-            className="ask"
-            onSubmit={(e: FormEvent) => {
-              e.preventDefault();
-              void ask(prompt);
-            }}
-          >
-            <input
-              placeholder="Rainy Sunday, under £30, something cosy"
-              aria-label="What are you in the mood for?"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-            />
-            <button className="btn-c" type="submit" disabled={busy}>
-              {busy ? 'Asking…' : 'Ask'}
+        ) : (
+          <p>
+            Claude can suggest new dates here. To turn it on, add an <code>ANTHROPIC_API_KEY</code> to your settings
+            (see the README).
+          </p>
+        )}
+        <form
+          className="ask-form"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            void ask(prompt);
+          }}
+        >
+          <input
+            placeholder="e.g. a rainy Sunday, under £30, something cosy"
+            aria-label="What are you in the mood for?"
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            disabled={!enabled}
+          />
+          <button className="btn btn-sun" type="submit" disabled={busy || !enabled}>
+            {busy ? 'Asking…' : 'Ask Claude'}
+          </button>
+        </form>
+        <div className="presets">
+          {PRESETS.map((p) => (
+            <button
+              key={p}
+              type="button"
+              disabled={!enabled || busy}
+              onClick={() => {
+                setPrompt(p);
+                void ask(p);
+              }}
+            >
+              {p}
             </button>
-          </form>
-        </div>
-        <div className="sugs" aria-live="polite">
-          {message && <p className="status">{message}</p>}
-          {sugs.map((s, i) => (
-            <div className="sug" key={`${s.title}-${i}`}>
-              <h3>{s.title}</h3>
-              <button onClick={() => void add(i)} disabled={s.added}>
-                {s.added ? 'Added ✓' : 'Add'}
-              </button>
-              <p>
-                <span className="cost">{money(s.cost)}</span> · {categoryName(s.cat)}
-                {s.location ? ` · ${s.location}` : ''}
-                {s.note ? ` · ${s.note}` : ''}
-              </p>
-            </div>
           ))}
         </div>
+      </div>
+
+      <div className="ask-results" aria-live="polite">
+        {message && <p className="ask-status">{message}</p>}
+        {sugs.map((s, i) => (
+          <div className="sug" key={`${s.title}-${i}`}>
+            <p className="card-line">
+              <span>{describeIdea(s)}</span>
+              <span className="cost">{money(s.cost)}</span>
+            </p>
+            <h3>{s.title}</h3>
+            {s.note && <p className="sug-note">{s.note}</p>}
+            <button className="btn btn-light" onClick={() => void add(i)} disabled={s.added}>
+              {s.added ? 'Added' : 'Add to our ideas'}
+            </button>
+          </div>
+        ))}
       </div>
     </section>
   );

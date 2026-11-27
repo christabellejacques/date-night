@@ -18,6 +18,9 @@ describe('IdeaCreate', () => {
       fav: false,
       done: false,
       done_at: null,
+      photo: null,
+      photo_credit: null,
+      photo_credit_url: null,
     });
   });
   it('replaces bad optional values instead of failing', () => {

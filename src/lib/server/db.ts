@@ -20,6 +20,11 @@ function db(): SupabaseClient {
   return client;
 }
 
+/** Supabase Storage, for photos. */
+export function storage() {
+  return db().storage;
+}
+
 /** For tests: forget the cached client so new env vars are picked up. */
 export function resetDbClient() {
   client = null;
@@ -37,12 +42,23 @@ export async function listIdeas(): Promise<Idea[]> {
   return check(await db().from('ideas').select('*').order('created_at', { ascending: false }).limit(2000));
 }
 
+export async function getIdea(id: string): Promise<Idea> {
+  return check(await db().from('ideas').select('*').eq('id', id).single());
+}
+
 export async function createIdea(row: z.output<typeof IdeaCreate>): Promise<Idea> {
   return check(await db().from('ideas').insert(row).select().single());
 }
 
 export async function updateIdea(id: string, changes: z.output<typeof IdeaPatch>): Promise<Idea> {
   return check(await db().from('ideas').update(changes).eq('id', id).select().single());
+}
+
+export async function setIdeaPhoto(
+  id: string,
+  photo: { photo: string | null; photo_credit: string | null; photo_credit_url: string | null },
+): Promise<Idea> {
+  return check(await db().from('ideas').update(photo).eq('id', id).select().single());
 }
 
 export async function deleteIdea(id: string): Promise<void> {

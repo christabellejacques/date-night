@@ -17,7 +17,23 @@ export interface Idea {
   done: boolean;
   done_at: string | null;
   created_at: string;
+  /** The photo shown on the card. Falls back to `thumb` when empty. */
+  photo: string | null;
+  photo_credit: string | null;
+  photo_credit_url: string | null;
 }
+
+/** Optional features, depending on which API keys are set on the server. */
+export interface Features {
+  claude: boolean;
+  photos: boolean;
+}
+
+/** The picture to show for an idea, if it has one. */
+export const imageOf = (idea: Pick<Idea, 'photo' | 'thumb'>): string | null => {
+  const u = idea.photo || idea.thumb;
+  return u && /^https:\/\//i.test(u) ? u : null;
+};
 
 /** A date idea suggested by Claude, not yet saved. */
 export interface Suggestion {

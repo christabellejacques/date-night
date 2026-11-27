@@ -1,93 +1,92 @@
 'use client';
 
-import { useState } from 'react';
-import { CATEGORIES, SOURCE_LABEL, money } from '@/lib/categories';
+import { describeIdea, money } from '@/lib/categories';
 import type { IdeaChanges } from '@/lib/client/api';
 import type { Idea } from '@/lib/types';
+import { Photo } from './Photo';
 
 interface Props {
   idea: Idea;
   highlight: boolean;
   onUpdate: (id: string, changes: IdeaChanges) => void;
   onDone: (idea: Idea) => void;
-  onRemove: (id: string) => void;
+  onEdit: (idea: Idea) => void;
   onPlay: (idea: Idea) => void;
 }
 
-const https = (u: string | null) => (u && /^https:\/\//i.test(u) ? u : null);
+const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
-export function IdeaCard({ idea, highlight, onUpdate, onDone, onRemove, onPlay }: Props) {
-  const [thumbBroken, setThumbBroken] = useState(false);
-  const thumb = thumbBroken ? null : https(idea.thumb);
-  const link = https(idea.url);
-  const hasMedia = !!(https(idea.thumb) || idea.video_id);
+export function IdeaCard({ idea, highlight, onUpdate, onDone, onEdit, onPlay }: Props) {
+  const playable = idea.source === 'tiktok' && !!idea.video_id;
 
   return (
-    <article className={`idea${highlight ? ' new' : ''}`} data-card={idea.id}>
-      {hasMedia && (
-        <button className="thumb" onClick={() => onPlay(idea)} aria-label={`Play ${idea.title}`}>
-          {thumb && (
-            // TikTok thumbnails are signed, expiring URLs, so next/image optimisation isn't useful here.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setThumbBroken(true)} />
-          )}
-          {idea.video_id && <span className="play">▶</span>}
-          {idea.source && <span className="src">{SOURCE_LABEL[idea.source]}</span>}
-        </button>
-      )}
-      <div className="body">
-        <div className="top">
-          <select
-            aria-label="Category"
-            value={idea.cat}
-            onChange={(e) => onUpdate(idea.id, { cat: e.target.value as Idea['cat'] })}
-          >
-            {CATEGORIES.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Cost"
-            value={idea.cost}
-            onChange={(e) => onUpdate(idea.id, { cost: +e.target.value as Idea['cost'] })}
-          >
-            {([1, 2, 3] as const).map((n) => (
-              <option key={n} value={n}>
-                {money(n)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <h3>{idea.title}</h3>
-        {idea.location && (
-          <p>
-            <strong>{idea.location}</strong>
-          </p>
-        )}
-        {idea.note && <p>{idea.note}</p>}
-        {idea.author && (
-          <p className="by">
-            {idea.source === 'tiktok' ? '@' : ''}
-            {idea.author}
-          </p>
-        )}
-        <div className="acts">
+    <article className={`card${highlight ? ' is-new' : ''}`} data-card={idea.id}>
+      <div className="card-media">
+        {playable ? (
           <button
-            className={idea.fav ? 'on' : ''}
-            aria-pressed={idea.fav}
-            onClick={() => onUpdate(idea.id, { fav: !idea.fav })}
+            className="card-photo-btn"
+            onClick={() => onPlay(idea)}
+            aria-label={`Watch the TikTok for ${idea.title}`}
           >
-            {idea.fav ? '♥ Loved' : '♡ Love'}
+            <Photo idea={idea} />
+            <span className="play" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18">
+                <path d="M8 5v14l11-7z" fill="currentColor" />
+              </svg>
+            </span>
           </button>
-          <button onClick={() => onDone(idea)}>✓ Done</button>
-          {link && (
-            <a href={link} target="_blank" rel="noopener noreferrer">
-              Open
+        ) : (
+          <button className="card-photo-btn" onClick={() => onEdit(idea)} aria-label={`Edit ${idea.title}`}>
+            <Photo idea={idea} />
+          </button>
+        )}
+        <button
+          className={`heart${idea.fav ? ' is-on' : ''}`}
+          aria-pressed={idea.fav}
+          aria-label={idea.fav ? 'Remove from favourites' : 'Add to favourites'}
+          onClick={() => onUpdate(idea.id, { fav: !idea.fav })}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1z" />
+          </svg>
+        </button>
+        {idea.photo_credit && idea.photo_credit_url && (
+          <a className="credit" href={idea.photo_credit_url} target="_blank" rel="noopener noreferrer">
+            Photo: {idea.photo_credit} on Pexels
+          </a>
+        )}
+      </div>
+
+      <div className="card-body">
+        <p className="card-line">
+          <span>{describeIdea(idea)}</span>
+          <span className="cost">{money(idea.cost)}</span>
+        </p>
+        <h3 className="card-title">{idea.title}</h3>
+        {idea.done && idea.done_at ? (
+          <p className="card-note">We went on {dateFmt.format(new Date(idea.done_at))}</p>
+        ) : (
+          idea.note && <p className="card-note">{idea.note}</p>
+        )}
+        <div className="card-actions">
+          {idea.done ? (
+            <button className="text-btn" onClick={() => onUpdate(idea.id, { done: false, done_at: null })}>
+              Do it again
+            </button>
+          ) : (
+            <button className="text-btn" onClick={() => onDone(idea)}>
+              We did it
+            </button>
+          )}
+          <button className="text-btn" onClick={() => onEdit(idea)}>
+            Edit
+          </button>
+          {idea.url && /^https:\/\//i.test(idea.url) && (
+            <a className="text-btn" href={idea.url} target="_blank" rel="noopener noreferrer">
+              {idea.source === 'tiktok' ? 'Open in TikTok' : 'Open link'}
             </a>
           )}
-          <button onClick={() => onRemove(idea.id)}>Delete</button>
+          {idea.author && idea.source === 'tiktok' && <span className="card-by">@{idea.author}</span>}
         </div>
       </div>
     </article>

@@ -10,7 +10,12 @@ const json = (body: unknown, status = 200) =>
 
 export function installFakes() {
   const rows: Idea[] = [];
-  const calls = { claude: 0, claudePrompts: [] as string[] };
+  const calls = {
+    claude: 0,
+    claudePrompts: [] as string[],
+    uploads: [] as { path: string; type: string; size: number }[],
+    pexels: [] as string[],
+  };
   let claudeReply =
     '{"title":"Omakase in Marylebone","cat":"restaurants","cost":3,"note":"Tiny counter, book ahead.","location":"Marylebone, London"}';
 
@@ -51,6 +56,38 @@ export function installFakes() {
       calls.claude++;
       calls.claudePrompts.push(JSON.parse(String(init.body)).messages[0].content);
       return json({ content: [{ type: 'text', text: claudeReply }] });
+    }
+    // Image downloads (TikTok thumbnails, pasted image links)
+    if (url.startsWith('https://p16.tiktokcdn.com/') || url.startsWith('https://images.example.com/')) {
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), {
+        headers: { 'content-type': 'image/jpeg' },
+      });
+    }
+    if (url.startsWith('https://notanimage.example.com/')) {
+      return new Response('<html></html>', { headers: { 'content-type': 'text/html' } });
+    }
+    // Supabase Storage upload
+    if (url.startsWith('https://fake.supabase.co/storage/v1/object/photos/') && method === 'POST') {
+      const path = url.slice('https://fake.supabase.co/storage/v1/object/photos/'.length);
+      const body = init.body as Blob | ArrayBuffer | FormData;
+      const size = body instanceof Blob ? body.size : body instanceof ArrayBuffer ? body.byteLength : 1;
+      calls.uploads.push({ path, type: headers.get('content-type') ?? '', size });
+      return json({ Key: `photos/${path}`, Id: crypto.randomUUID() });
+    }
+    // Pexels stock photos
+    if (url.startsWith('https://api.pexels.com/v1/search')) {
+      const q = new URL(url).searchParams.get('query') ?? '';
+      calls.pexels.push(q);
+      if (q.includes('nothingmatches')) return json({ photos: [] });
+      return json({
+        photos: [
+          {
+            src: { large2x: `https://images.pexels.com/${encodeURIComponent(q)}.jpg` },
+            photographer: 'Ana Lens',
+            url: 'https://www.pexels.com/photo/1/',
+          },
+        ],
+      });
     }
     if (url.startsWith('https://blog.example.com/')) {
       return new Response(

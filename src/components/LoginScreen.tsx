@@ -36,7 +36,7 @@ export function LoginScreen({ onSignIn }: { onSignIn: (passcode: string) => Prom
           autoFocus
           required
         />
-        <button className="btn-sun" type="submit" disabled={busy}>
+        <button className="btn btn-sun" type="submit" disabled={busy}>
           {busy ? 'Checking…' : 'Let’s go'}
         </button>
         <p className="err" role="alert">
